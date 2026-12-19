@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { searchRestaurants } from "./api";
 import {
   Search, MapPin, ChevronDown, ShoppingCart, UserRound, Menu, X,
   Star, Clock3, Plus, Minus, ArrowLeft, Utensils, Bike, ShieldCheck
@@ -29,6 +30,9 @@ const menuItems = [
 const photo = (id, width = 700) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=85`;
 
 function App() {
+  const [restaurants, setRestaurants] = useState([]);
+const [loadingRestaurants, setLoadingRestaurants] = useState(true);
+const [restaurantError, setRestaurantError] = useState("");
   const [location, setLocation] = useState("Hyderabad, Telangana");
   const [locationOpen, setLocationOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -44,10 +48,17 @@ function App() {
   const deliveryFee = subtotal > 0 ? 25 : 0;
 
   const filteredRestaurants = useMemo(() => restaurants.filter((r) => {
-    const matchesSearch = `${r.name} ${r.cuisine}`.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = activeCategory === "All" || `${r.name} ${r.cuisine}`.toLowerCase().includes(activeCategory.toLowerCase());
-    return matchesSearch && matchesCategory;
-  }), [search, activeCategory]);
+  const cuisine = r.cuisines?.join(", ") || "";
+
+  const matchesSearch =
+    `${r.name} ${cuisine}`.toLowerCase().includes(search.toLowerCase());
+
+  const matchesCategory =
+    activeCategory === "All" ||
+    `${r.name} ${cuisine}`.toLowerCase().includes(activeCategory.toLowerCase());
+
+  return matchesSearch && matchesCategory;
+}), [restaurants, search, activeCategory]);
 
   const updateCart = (item, delta) => {
     setCart((current) => {
@@ -70,7 +81,31 @@ function App() {
     setSearch("");
     setActiveCategory("All");
   };
+  
+  useEffect(() => {
+  const fetchRestaurants = async () => {
+    try {
+      setLoadingRestaurants(true);
+      setRestaurantError("");
 
+      const data = await searchRestaurants(
+        "food",
+        30.3165,
+        78.0322
+      );
+
+      setRestaurants(
+  data.filter((r) => r.availabilityStatus === "OPEN")
+);
+    } catch (error) {
+      setRestaurantError(error.message);
+    } finally {
+      setLoadingRestaurants(false);
+    }
+  };
+
+  fetchRestaurants();
+}, []);
   return (
     <div className="min-h-screen bg-white">
       <header className="sticky top-0 z-40 bg-white shadow-[0_2px_12px_rgba(40,44,63,.08)]">
@@ -162,16 +197,16 @@ function App() {
             {filteredRestaurants.length ? <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
               {filteredRestaurants.map((r) => <button key={r.id} onClick={() => openRestaurant(r)} className="restaurant-card group min-w-0 rounded-2xl text-left">
                 <div className="relative h-[190px] overflow-hidden rounded-2xl bg-gray-100">
-                  <img src={photo(r.image)} alt={r.name} className="card-image h-full w-full object-cover"/>
+                  <img src={r.imageUrl} alt={r.name} className="card-image h-full w-full object-cover"/>
                   <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent"/>
-                  <span className="absolute bottom-3 left-4 text-xs font-extrabold uppercase tracking-wide text-white">{r.offer}</span>
-                  <span className="absolute right-3 top-3 rounded-md bg-white/95 px-2 py-1 text-[10px] font-bold text-ink">{r.tag}</span>
+                  <span className="absolute bottom-3 left-4 text-xs font-extrabold uppercase tracking-wide text-white">{r.distanceKm} km away</span>
+                  <span className="absolute right-3 top-3 rounded-md bg-white/95 px-2 py-1 text-[10px] font-bold text-ink">{r.availabilityStatus}</span>
                 </div>
                 <div className="px-1 pt-3">
                   <h3 className="text-[17px] font-bold text-ink group-hover:text-swiggy">{r.name}</h3>
-                  <div className="mt-1.5 flex items-center gap-2 text-xs font-semibold text-ink"><span className="flex items-center gap-1 rounded bg-green-700 px-1.5 py-1 text-white"><Star size={11} fill="white"/>{r.rating}</span><span>•</span><span className="flex items-center gap-1"><Clock3 size={13}/>{r.time}</span></div>
-                  <p className="mt-2 truncate text-xs text-muted">{r.cuisine}</p>
-                  <p className="mt-1 text-xs text-muted">{r.price}</p>
+                  <div className="mt-1.5 flex items-center gap-2 text-xs font-semibold text-ink"><span className="flex items-center gap-1 rounded bg-green-700 px-1.5 py-1 text-white"><Star size={11} fill="white"/>{r.avgRating}</span><span>•</span><span className="flex items-center gap-1"><Clock3 size={13}/>{r.deliveryTimeRange}</span></div>
+                  <p className="mt-2 truncate text-xs text-muted">{r.cuisines?.join(", ")}</p>
+                  <p className="mt-1 text-xs text-muted">{r.costForTwo}</p>
                 </div>
               </button>)}
             </div> : <div className="rounded-2xl bg-gray-50 py-14 text-center"><div className="text-4xl">🍽️</div><p className="mt-3 font-bold">No restaurants found</p><p className="mt-1 text-sm text-muted">Try another search or category.</p><button onClick={() => {setSearch("");setActiveCategory("All");}} className="mt-4 text-sm font-bold text-swiggy">Clear filters</button></div>}
