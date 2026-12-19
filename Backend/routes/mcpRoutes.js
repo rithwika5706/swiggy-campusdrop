@@ -224,7 +224,9 @@ router.post('/tools/:toolName', async (req, res) => {
 
     } catch (error) {
         console.error('MCP tool error:', error.message);
-
+        console.error("MCP tool error:", error);
+console.error("Error cause:", error.cause);
+console.error("Error stack:", error.stack);
         return res.status(502).json({
             error: 'Unable to fetch data from Swiggy MCP.'
         });

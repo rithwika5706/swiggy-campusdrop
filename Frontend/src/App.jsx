@@ -1,5 +1,10 @@
 import { useMemo, useState, useEffect } from "react";
-import { searchRestaurants } from "./api";
+import {
+  searchRestaurants,
+  searchMenu,
+  getCart,
+  updateCartItem
+} from "./api";
 import {
   Search, MapPin, ChevronDown, ShoppingCart, UserRound, Menu, X,
   Star, Clock3, Plus, Minus, ArrowLeft, Utensils, Bike, ShieldCheck
@@ -28,8 +33,11 @@ const menuItems = [
 ];
 
 const photo = (id, width = 700) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=85`;
-
+let restaurantRequest = null;
 function App() {
+  const [menuItems, setMenuItems] = useState([]);
+const [loadingMenu, setLoadingMenu] = useState(false);
+const [menuError, setMenuError] = useState("");
   const [restaurants, setRestaurants] = useState([]);
 const [loadingRestaurants, setLoadingRestaurants] = useState(true);
 const [restaurantError, setRestaurantError] = useState("");
@@ -60,16 +68,15 @@ const [restaurantError, setRestaurantError] = useState("");
   return matchesSearch && matchesCategory;
 }), [restaurants, search, activeCategory]);
 
-  const updateCart = (item, delta) => {
-    setCart((current) => {
-      const next = { ...current };
-      const existing = next[item.id]?.qty || 0;
-      const qty = existing + delta;
-      if (qty <= 0) delete next[item.id];
-      else next[item.id] = { ...item, qty };
-      return next;
-    });
-  };
+  const updateCart = async (item, delta) => {
+  try {
+    const updatedCart = await updateCartItem(item, delta);
+    setCart(updatedCart);
+  } catch (error) {
+    console.error("Cart update error:", error);
+    alert("Unable to update cart. Please try again.");
+  }
+};
 
   const openRestaurant = (restaurant) => {
     setSelectedRestaurant(restaurant);
@@ -88,23 +95,69 @@ const [restaurantError, setRestaurantError] = useState("");
       setLoadingRestaurants(true);
       setRestaurantError("");
 
-      const data = await searchRestaurants(
-        "food",
-        30.3165,
-        78.0322
-      );
+      if (!restaurantRequest) {
+        restaurantRequest = searchRestaurants(
+          "food",
+          30.3165,
+          78.0322
+        );
+      }
+
+      const data = await restaurantRequest;
 
       setRestaurants(
-  data.filter((r) => r.availabilityStatus === "OPEN")
-);
+        data.filter((r) => r.availabilityStatus === "OPEN")
+      );
+
     } catch (error) {
       setRestaurantError(error.message);
+      restaurantRequest = null;
     } finally {
       setLoadingRestaurants(false);
     }
   };
 
   fetchRestaurants();
+}, []);
+useEffect(() => {
+    if (!selectedRestaurant) return;
+
+    const fetchMenu = async () => {
+        try {
+            setLoadingMenu(true);
+            setMenuError("");
+            setMenuItems([]);
+
+            const data = await searchMenu(
+                "food",
+                30.3165,
+                78.0322,
+                selectedRestaurant.id
+            );
+
+            setMenuItems(data.items || []);
+        } catch (error) {
+            console.error("Menu API error:", error);
+            setMenuError(error.message);
+        } finally {
+            setLoadingMenu(false);
+        }
+    };
+
+    fetchMenu();
+}, [selectedRestaurant]);
+
+useEffect(() => {
+  const loadCart = async () => {
+    try {
+      const data = await getCart();
+      setCart(data);
+    } catch (error) {
+      console.error("Cart loading error:", error);
+    }
+  };
+
+  loadCart();
 }, []);
   return (
     <div className="min-h-screen bg-white">
@@ -152,7 +205,17 @@ const [restaurantError, setRestaurantError] = useState("");
       </header>
 
       {selectedRestaurant ? (
-        <RestaurantPage restaurant={selectedRestaurant} onBack={goHome} cart={cart} updateCart={updateCart} onCart={() => setCartOpen(true)} cartCount={cartCount}/>
+        <RestaurantPage
+    restaurant={selectedRestaurant}
+    menuItems={menuItems}
+    loadingMenu={loadingMenu}
+    menuError={menuError}
+    onBack={goHome}
+    cart={cart}
+    updateCart={updateCart}
+    onCart={() => setCartOpen(true)}
+    cartCount={cartCount}
+/>
       ) : (
         <main className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
           <section className="relative mt-7 overflow-hidden rounded-[26px] bg-[#171a29] px-6 py-10 text-white sm:px-10 lg:px-14 lg:py-14">
@@ -252,9 +315,31 @@ const [restaurantError, setRestaurantError] = useState("");
   );
 }
 
-function RestaurantPage({ restaurant, onBack, cart, updateCart, onCart, cartCount }) {
+function RestaurantPage({
+    restaurant,
+    menuItems,
+    loadingMenu,
+    menuError,
+    onBack,
+    cart,
+    updateCart,
+    onCart,
+    cartCount
+}) {
   const [menuSearch, setMenuSearch] = useState("");
-  const visibleItems = menuItems.filter((item) => item.name.toLowerCase().includes(menuSearch.toLowerCase()));
+  const visibleItems = menuItems
+    .map((item, index) => ({
+        ...item,
+        id: item.id ?? item.dishId ?? `${restaurant.id}-${index}`,
+        name: item.name ?? item.dishName ?? item.title ?? "Menu item",
+        desc: item.description ?? item.desc ?? "",
+        price: Number(item.price ?? item.defaultPrice ?? item.finalPrice ?? 0),
+        veg: item.veg ?? item.isVeg ?? item.is_veg ?? false,
+        imageUrl: item.imageUrl ?? item.image ?? ""
+    }))
+    .filter((item) =>
+        item.name.toLowerCase().includes(menuSearch.toLowerCase())
+    );
   return <main className="mx-auto max-w-5xl px-4 pb-16 pt-7 sm:px-6">
     <button onClick={onBack} className="mb-6 flex items-center gap-2 text-sm font-semibold text-muted hover:text-swiggy"><ArrowLeft size={17}/> Back to restaurants</button>
     <div className="overflow-hidden rounded-2xl border border-line shadow-soft">
@@ -262,11 +347,11 @@ function RestaurantPage({ restaurant, onBack, cart, updateCart, onCart, cartCoun
         <div className="p-6 sm:p-8">
           <p className="text-xs font-bold uppercase tracking-[.18em] text-swiggy">Restaurant</p>
           <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">{restaurant.name}</h1>
-          <p className="mt-2 text-sm text-muted">{restaurant.cuisine}</p>
-          <div className="mt-5 flex flex-wrap gap-4 text-xs font-semibold"><span className="flex items-center gap-1"><Star size={14} className="fill-green-700 text-green-700"/>{restaurant.rating} rating</span><span className="flex items-center gap-1"><Clock3 size={14}/>{restaurant.time}</span><span>{restaurant.price}</span></div>
-          <div className="mt-6 border-t border-dashed border-line pt-4"><p className="text-xs font-bold text-swiggy">{restaurant.offer}</p><p className="mt-1 text-xs text-muted">Use available offers at checkout</p></div>
+          <p className="mt-2 text-sm text-muted">{restaurant.cuisines}</p>
+          <div className="mt-5 flex flex-wrap gap-4 text-xs font-semibold"><span className="flex items-center gap-1"><Star size={14} className="fill-green-700 text-green-700"/>{restaurant.avgRating} rating</span><span className="flex items-center gap-1"><Clock3 size={14}/>{restaurant.deliveryTimeRange}</span><span>{restaurant.costForTwo}</span></div>
+          <div className="mt-6 border-t border-dashed border-line pt-4"><p className="text-xs font-bold text-swiggy">{restaurant.areaName}</p><p className="mt-1 text-xs text-muted">Use available offers at checkout</p></div>
         </div>
-        <div className="relative min-h-[190px] bg-gray-100"><img src={photo(restaurant.image)} alt={restaurant.name} className="absolute h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"/></div>
+        <div className="relative min-h-[190px] bg-gray-100"><img src={photo(restaurant.imageUrl)} alt={restaurant.name} className="absolute h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"/></div>
       </div>
     </div>
     <div className="mt-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-swiggy">Menu</p><h2 className="mt-1 text-2xl font-extrabold">What's cooking?</h2></div><div className="flex items-center gap-2 rounded-lg border border-line px-3 py-2.5"><Search size={17} className="text-muted"/><input value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)} placeholder="Search in menu" className="w-full text-sm outline-none sm:w-48"/></div></div>
@@ -276,7 +361,13 @@ function RestaurantPage({ restaurant, onBack, cart, updateCart, onCart, cartCoun
           <span className={`mb-2 grid h-4 w-4 place-items-center border ${item.veg ? "border-green-700" : "border-red-600"}`}><span className={`h-1.5 w-1.5 rounded-full ${item.veg ? "bg-green-700" : "bg-red-600"}`}/></span>
           <h3 className="text-base font-bold">{item.name}</h3><p className="mt-1 text-sm font-semibold">₹{item.price}</p><p className="mt-2 max-w-md text-xs leading-5 text-muted">{item.desc}</p>
         </div>
-        <div className="relative h-[116px] w-[120px] shrink-0 overflow-visible rounded-xl bg-gray-100 sm:h-[130px] sm:w-[150px]"><img src={photo(item.image, 350)} alt={item.name} className="h-full w-full rounded-xl object-cover"/>{cart[item.id]?.qty ? <div className="absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center rounded-lg border border-line bg-white shadow-soft"><button onClick={() => updateCart(item, -1)} className="px-2 text-swiggy"><Minus size={13}/></button><span className="w-6 text-center text-xs font-bold">{cart[item.id].qty}</span><button onClick={() => updateCart(item, 1)} className="px-2 text-swiggy"><Plus size={13}/></button></div> : <button onClick={() => updateCart(item, 1)} className="absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-white px-6 text-xs font-extrabold text-green-700 shadow-soft hover:bg-green-50">ADD <Plus size={12}/></button>}</div>
+        <div className="relative h-[116px] w-[120px] shrink-0 overflow-visible rounded-xl bg-gray-100 sm:h-[130px] sm:w-[150px]">{item.imageUrl && (
+    <img
+        src={item.imageUrl}
+        alt={item.name}
+        className="h-full w-full rounded-xl object-cover"
+    />
+)}{cart[item.id]?.qty ? <div className="absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center rounded-lg border border-line bg-white shadow-soft"><button onClick={() => updateCart(item, -1)} className="px-2 text-swiggy"><Minus size={13}/></button><span className="w-6 text-center text-xs font-bold">{cart[item.id].qty}</span><button onClick={() => updateCart(item, 1)} className="px-2 text-swiggy"><Plus size={13}/></button></div> : <button onClick={() => updateCart(item, 1)} className="absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-white px-6 text-xs font-extrabold text-green-700 shadow-soft hover:bg-green-50">ADD <Plus size={12}/></button>}</div>
       </div>)}
       {!visibleItems.length && <p className="py-10 text-center text-sm text-muted">No menu items match that search.</p>}
     </div>
