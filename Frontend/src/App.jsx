@@ -351,7 +351,7 @@ function RestaurantPage({
           <div className="mt-5 flex flex-wrap gap-4 text-xs font-semibold"><span className="flex items-center gap-1"><Star size={14} className="fill-green-700 text-green-700"/>{restaurant.avgRating} rating</span><span className="flex items-center gap-1"><Clock3 size={14}/>{restaurant.deliveryTimeRange}</span><span>{restaurant.costForTwo}</span></div>
           <div className="mt-6 border-t border-dashed border-line pt-4"><p className="text-xs font-bold text-swiggy">{restaurant.areaName}</p><p className="mt-1 text-xs text-muted">Use available offers at checkout</p></div>
         </div>
-        <div className="relative min-h-[190px] bg-gray-100"><img src={photo(restaurant.imageUrl)} alt={restaurant.name} className="absolute h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"/></div>
+        <div className="relative min-h-[190px] bg-gray-100"><img src={restaurant.imageUrl} alt={restaurant.name} className="absolute h-full w-full object-cover"/><div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"/></div>
       </div>
     </div>
     <div className="mt-9 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-swiggy">Menu</p><h2 className="mt-1 text-2xl font-extrabold">What's cooking?</h2></div><div className="flex items-center gap-2 rounded-lg border border-line px-3 py-2.5"><Search size={17} className="text-muted"/><input value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)} placeholder="Search in menu" className="w-full text-sm outline-none sm:w-48"/></div></div>
